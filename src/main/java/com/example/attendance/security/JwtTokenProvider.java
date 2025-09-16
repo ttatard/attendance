@@ -28,7 +28,7 @@ public class JwtTokenProvider {
     @Value("${jwt.expiration}")
     private long expiration;
 
-    // Token generation
+    // Token generation - main method used by your application
     public String generateToken(String email, String accountType, Long userId) {
         Map<String, Object> claims = new HashMap<>();
         claims.put("accountType", accountType);
@@ -36,21 +36,18 @@ public class JwtTokenProvider {
         return createToken(claims, email);
     }
 
+    // This method might not be used in your current setup
     public String generateToken(UserDetails userDetails) {
         return generateToken(new HashMap<>(), userDetails);
     }
 
     public String generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
-        return Jwts.builder()
-                .setClaims(extraClaims)
-                .setSubject(userDetails.getUsername())
-                .setIssuedAt(new Date(System.currentTimeMillis()))
-                .setExpiration(new Date(System.currentTimeMillis() + expiration * 1000))
-                .signWith(getSignKey(), SignatureAlgorithm.HS256)
-                .compact();
+        Map<String, Object> claims = new HashMap<>();
+        claims.putAll(extraClaims);
+        // You might want to add accountType and userId here if needed
+        return createToken(claims, userDetails.getUsername());
     }
 
-    // Add this missing method
     private String createToken(Map<String, Object> claims, String subject) {
         return Jwts.builder()
                 .setClaims(claims)
@@ -70,6 +67,7 @@ public class JwtTokenProvider {
                 .parseClaimsJws(token);
             return true;
         } catch (Exception e) {
+            log.error("Token validation failed: {}", e.getMessage());
             return false;
         }
     }
@@ -79,7 +77,7 @@ public class JwtTokenProvider {
         return (username.equals(userDetails.getUsername()) && !isTokenExpired(token));
     }
 
-    // Claims extraction
+    // Claims extraction - FIXED METHODS
     public String extractUsername(String token) {
         try {
             return extractClaim(token, Claims::getSubject);
@@ -90,11 +88,43 @@ public class JwtTokenProvider {
     }
 
     public Long getUserIdFromToken(String token) {
-        return extractClaim(token, claims -> claims.get("userId", Long.class));
+        try {
+            Claims claims = extractAllClaims(token);
+            // Handle different claim structures
+            if (claims.containsKey("userId")) {
+                Object userIdObj = claims.get("userId");
+                if (userIdObj instanceof Integer) {
+                    return ((Integer) userIdObj).longValue();
+                } else if (userIdObj instanceof Long) {
+                    return (Long) userIdObj;
+                } else if (userIdObj instanceof String) {
+                    return Long.parseLong((String) userIdObj);
+                }
+            }
+            log.warn("userId claim not found or invalid in token");
+            return null;
+        } catch (Exception e) {
+            log.error("Error extracting userId from token: {}", e.getMessage());
+            return null;
+        }
     }
 
     public String getAccountTypeFromToken(String token) {
-        return extractClaim(token, claims -> claims.get("accountType", String.class));
+        try {
+            Claims claims = extractAllClaims(token);
+            // Handle different claim structures
+            if (claims.containsKey("accountType")) {
+                Object accountTypeObj = claims.get("accountType");
+                if (accountTypeObj instanceof String) {
+                    return (String) accountTypeObj;
+                }
+            }
+            log.warn("accountType claim not found or invalid in token");
+            return null;
+        } catch (Exception e) {
+            log.error("Error extracting accountType from token: {}", e.getMessage());
+            return null;
+        }
     }
 
     public Date extractExpiration(String token) {
@@ -129,5 +159,18 @@ public class JwtTokenProvider {
     private Key getSignKey() {
         byte[] keyBytes = Decoders.BASE64.decode(secret);
         return Keys.hmacShaKeyFor(keyBytes);
+    }
+
+    // Add this method to help with debugging
+    public void debugToken(String token) {
+        try {
+            Claims claims = extractAllClaims(token);
+            log.debug("Token claims: {}", claims);
+            log.debug("Subject: {}", claims.getSubject());
+            log.debug("Account Type: {}", claims.get("accountType"));
+            log.debug("User ID: {}", claims.get("userId"));
+        } catch (Exception e) {
+            log.error("Debug token failed: {}", e.getMessage());
+        }
     }
 }

@@ -23,6 +23,7 @@ public class LoginResponseDto {
     private User.AccountType accountType;
     private String token;
     private String warning;
+    private String userId;
     private boolean isDeactivated;
     private String message;
 }

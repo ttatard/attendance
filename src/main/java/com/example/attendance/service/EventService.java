@@ -48,6 +48,43 @@ public class EventService {
             log.info("Creating paid event: {} with price: {}", eventRequest.getName(), price);
         }
         
+        // Handle recurrence fields
+        if (eventRequest.getRecurrencePattern() != null && !eventRequest.getRecurrencePattern().equals("none")) {
+            event.setRecurrencePattern(eventRequest.getRecurrencePatternEnum());
+            event.setRecurrenceInterval(eventRequest.getRecurrenceInterval() != null ? eventRequest.getRecurrenceInterval() : 1);
+            event.setRecurrenceEndDate(eventRequest.getRecurrenceEndDate());
+            event.setRecurrenceCount(eventRequest.getRecurrenceCount());
+            event.setIsRecurringInstance(false);
+        } else {
+            event.setRecurrencePattern(Event.RecurrencePattern.NONE);
+            event.setRecurrenceInterval(1);
+            event.setIsRecurringInstance(false);
+        }
+        
+        // Handle online/offline fields
+        event.setIsOnline(eventRequest.getIsOnline());
+        if (eventRequest.getIsOnline()) {
+            event.setMeetingUrl(eventRequest.getMeetingUrl());
+            event.setMeetingId(eventRequest.getMeetingId());
+            event.setMeetingPasscode(eventRequest.getMeetingPasscode());
+        }
+        
+        // Handle requiresApproval field
+        if (eventRequest.getRequiresApproval() != null) {
+            event.setRequiresApproval(eventRequest.getRequiresApproval());
+        } else {
+            event.setRequiresApproval(true);
+        }
+        
+        // Set other fields
+        event.setMaxCapacity(eventRequest.getMaxCapacity());
+        event.setRegistrationDeadline(eventRequest.getRegistrationDeadline());
+        event.setCategory(eventRequest.getCategory());
+        event.setStatus(eventRequest.getStatus());
+        
+        // Set deleted flag to false by default
+        event.setDeleted(false);
+        
         Event savedEvent = eventRepository.save(event);
         log.info("Event created successfully with ID: {} for user ID: {}, Price: {}", 
                 savedEvent.getId(), user.getId(), savedEvent.getPrice());
@@ -63,27 +100,40 @@ public class EventService {
         
         log.info("Found user with ID: {} for email: {}", user.getId(), email);
         
+        // Only fetch non-deleted events
         List<Event> events = eventRepository.findByUserId(user.getId());
         log.info("Found {} events for user ID: {}", events.size(), user.getId());
         
         // Log event details for debugging including price info
         events.forEach(event -> 
-            log.info("Event: ID={}, name='{}', user_id={}, isFree={}, price={}", 
+            log.info("Event: ID={}, name='{}', user_id={}, isFree={}, price={}, deleted={}", 
                 event.getId(), event.getName(), event.getUser().getId(), 
-                event.getIsFree(), event.getPrice())
+                event.getIsFree(), event.getPrice(), event.getDeleted())
         );
         
         return events;
     }
 
     public Event getEventById(Long id) {
-        return eventRepository.findById(id)
+        Event event = eventRepository.findById(id)
             .orElseThrow(() -> new IllegalStateException("Event not found with ID: " + id));
+        
+        // Check if event is soft-deleted
+        if (event.getDeleted() != null && event.getDeleted()) {
+            throw new IllegalStateException("Event with ID: " + id + " has been deleted");
+        }
+        
+        return event;
     }
 
     public Event verifyEventQrCode(Long eventId, String qrCode) {
         Event event = eventRepository.findById(eventId)
             .orElseThrow(() -> new IllegalStateException("Event not found with ID: " + eventId));
+
+        // Check if event is soft-deleted
+        if (event.getDeleted() != null && event.getDeleted()) {
+            throw new IllegalStateException("Event with ID: " + eventId + " has been deleted");
+        }
 
         if (!qrCode.equals(event.getQrCode())) {
             throw new IllegalStateException("Invalid QR code for event ID: " + eventId);
@@ -91,17 +141,54 @@ public class EventService {
         return event;
     }
 
-    public void deleteEvent(Long id) {
-        if (!eventRepository.existsById(id)) {
-            throw new IllegalStateException("Event not found with ID: " + id);
+    public void deleteEvent(Long id, boolean permanent) {
+        Event event = eventRepository.findById(id)
+            .orElseThrow(() -> new IllegalStateException("Event not found with ID: " + id));
+
+        if (permanent) {
+            // Permanent delete from database
+            eventRepository.deleteById(id);
+            log.info("Permanently deleted event with ID: {}", id);
+        } else {
+            // Soft delete (set deleted flag)
+            event.setDeleted(true);
+            eventRepository.save(event);
+            log.info("Soft deleted event with ID: {}", id);
         }
-        eventRepository.deleteById(id);
-        log.info("Event deleted successfully with ID: {}", id);
     }
 
     // Helper method to get events by user ID directly (useful for debugging)
     public List<Event> getEventsByUserId(Long userId) {
         return eventRepository.findByUserId(userId);
+    }
+    
+    // Get events including deleted ones (for admin purposes)
+    public List<Event> getEventsByUserEmailIncludingDeleted(String email) {
+        log.info("Fetching events (including deleted) for user email: {}", email);
+        
+        User user = userRepository.findByEmail(email)
+            .orElseThrow(() -> new IllegalStateException("User not found with email: " + email));
+        
+        // Use a custom repository method to include deleted events
+        List<Event> events = eventRepository.findByUserIdIncludingDeleted(user.getId());
+        log.info("Found {} events (including deleted) for user ID: {}", events.size(), user.getId());
+        
+        return events;
+    }
+    
+    // Restore a soft-deleted event
+    public void restoreEvent(Long id) {
+        Event event = eventRepository.findById(id)
+            .orElseThrow(() -> new IllegalStateException("Event not found with ID: " + id));
+        
+        if (event.getDeleted() == null || !event.getDeleted()) {
+            log.warn("Event with ID: {} is not deleted, cannot restore", id);
+            return;
+        }
+        
+        event.setDeleted(false);
+        eventRepository.save(event);
+        log.info("Restored event with ID: {}", id);
     }
     
     // Price-related service methods

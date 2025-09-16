@@ -41,4 +41,6 @@ public class UserRegistrationDto {
 
     @NotNull(message = "Account type is required")
     private User.AccountType accountType;
+
+    private String userId;
 }

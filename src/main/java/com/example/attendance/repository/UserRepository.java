@@ -35,6 +35,25 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean isDeactivated(@Param("email") String email);
 
     @Query("SELECT u FROM User u WHERE u.isDeleted = false AND u.accountType = 'USER'")
-List<User> findAllNonAdminUsers();
+    List<User> findAllNonAdminUsers();
 
+    @Query("SELECT u FROM User u WHERE u.isDeleted = false AND u.accountType != 'SYSTEM_OWNER'")
+    List<User> findAllNonSystemOwnerUsers();
+
+    // Add these new methods to fix the compilation errors
+    List<User> findByAccountType(User.AccountType accountType);
+
+    @Query("SELECT u FROM User u WHERE u.isDeleted = false AND u.accountType = :accountType")
+    List<User> findByAccountTypeAndNotDeleted(@Param("accountType") User.AccountType accountType);
+
+    @Query("SELECT u FROM User u WHERE u.isDeleted = false AND u.accountType = 'SYSTEM_OWNER'")
+    List<User> findAllSystemOwners();
+
+    // Fixed findMaxUserId method - remove REGEXP and handle it differently
+    @Query("SELECT MAX(CAST(u.userId AS integer)) FROM User u WHERE LENGTH(u.userId) = 4 AND u.userId NOT LIKE '%[^0-9]%'")
+    Optional<Integer> findMaxUserId();
+    
+    Optional<User> findByUserId(String userId);
+    
+    boolean existsByUserId(String userId);
 }
